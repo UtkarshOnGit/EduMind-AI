@@ -46,8 +46,8 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const register = async (name, email, password, role) => {
-    const res = await api.post('/auth/register', { name, email, password, role });
+  const register = async (name, email, password, role, otp) => {
+    const res = await api.post('/auth/register', { name, email, password, role, otp });
     if (res.data.success) {
       const { token, ...userData } = res.data.data;
       localStorage.setItem('edumind_token', token);
@@ -56,6 +56,21 @@ export const AuthProvider = ({ children }) => {
       setUser(userData);
       return userData;
     }
+  };
+
+  const sendRegistrationOtp = async (email) => {
+    const res = await api.post('/auth/send-registration-otp', { email });
+    return res.data;
+  };
+
+  const forgotPassword = async (email) => {
+    const res = await api.post('/auth/forgot-password', { email });
+    return res.data;
+  };
+
+  const resetPassword = async (token, password) => {
+    const res = await api.post(`/auth/reset-password/${token}`, { password });
+    return res.data;
   };
 
   const logout = () => {
@@ -73,6 +88,9 @@ export const AuthProvider = ({ children }) => {
         loading,
         login,
         register,
+        sendRegistrationOtp,
+        forgotPassword,
+        resetPassword,
         logout,
         isAuthenticated: !!token,
         isProfessor: user?.role === 'professor',

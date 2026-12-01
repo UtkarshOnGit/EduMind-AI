@@ -8,7 +8,7 @@ const formatSeconds = (sec) => {
   return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
 };
 
-const VideoPlayer = forwardRef(({ selectedLecture }, ref) => {
+const VideoPlayer = forwardRef(({ selectedLecture, onTimeUpdate }, ref) => {
   const videoRef = useRef(null);
   const [seekNotification, setSeekNotification] = useState(null);
 
@@ -23,7 +23,8 @@ const VideoPlayer = forwardRef(({ selectedLecture }, ref) => {
         setSeekNotification(`Jumped to ${formatSeconds(seconds)}`);
         setTimeout(() => setSeekNotification(null), 2500);
       }
-    }
+    },
+    getCurrentTime: () => (videoRef.current ? videoRef.current.currentTime : 0)
   }));
 
   const hasVideo = selectedLecture && selectedLecture.cloudinaryUrl;
@@ -37,6 +38,7 @@ const VideoPlayer = forwardRef(({ selectedLecture }, ref) => {
             src={selectedLecture.cloudinaryUrl}
             controls
             playsInline
+            onTimeUpdate={(e) => onTimeUpdate && onTimeUpdate(e.target.currentTime)}
             className="w-full h-full object-contain bg-black"
           />
 

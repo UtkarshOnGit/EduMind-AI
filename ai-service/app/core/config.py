@@ -10,10 +10,10 @@ class Settings(BaseSettings):
     # Groq API for Whisper STT
     GROQ_API_KEY: Optional[str] = None
 
-    # NVIDIA API for Nemotron-3-Embed-1B
+    # NVIDIA API for Nemotron-3.5-Embed-1B
     NVIDIA_API_KEY: Optional[str] = None
     NVIDIA_BASE_URL: str = "https://integrate.api.nvidia.com/v1"
-    NVIDIA_EMBED_MODEL: str = "nvidia/nemotron-3-embed-1b"
+    NVIDIA_EMBED_MODEL: str = "nvidia/nemotron-3.5-embed-1b"
 
     # Google Gemini API (Optional native Gemini integration)
     GEMINI_API_KEY: Optional[str] = None
@@ -35,6 +35,11 @@ class Settings(BaseSettings):
 
     # MongoDB
     MONGODB_URI: str = "mongodb://localhost:27017/edumind-ai"
+
+    # Cloudinary (for authenticated/private document downloads)
+    CLOUDINARY_CLOUD_NAME: Optional[str] = None
+    CLOUDINARY_API_KEY: Optional[str] = None
+    CLOUDINARY_API_SECRET: Optional[str] = None
 
     # Node.js Backend URL (for callbacks/webhooks)
     BACKEND_URL: str = "http://localhost:5001"

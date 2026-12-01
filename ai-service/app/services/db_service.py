@@ -177,4 +177,114 @@ class DBService:
         except Exception as err:
             logger.warning(f"Could not reach Node.js backend callback at {url}: {err}")
 
+    def update_material_status(
+        self,
+        material_id: str,
+        status: str,
+        processing_error: Optional[str] = None,
+        page_count: Optional[int] = None
+    ) -> bool:
+        """
+        Updates the material status directly in MongoDB.
+        """
+        try:
+            update_fields: Dict[str, Any] = {
+                "status": status,
+                "updatedAt": datetime.utcnow()
+            }
+            if processing_error is not None:
+                update_fields["processingError"] = processing_error
+            elif status == "processed":
+                update_fields["processingError"] = None
+
+            if page_count is not None and page_count > 0:
+                update_fields["pageCount"] = page_count
+
+            query = {"_id": ObjectId(material_id)} if ObjectId.is_valid(material_id) else {"_id": material_id}
+            res = self.db.materials.update_one(
+                query,
+                {"$set": update_fields}
+            )
+            logger.info(f"Updated material {material_id} status in MongoDB to '{status}' (matched: {res.matched_count})")
+            return res.matched_count > 0
+        except Exception as e:
+            logger.error(f"Failed to update material status in MongoDB for {material_id}: {e}")
+            return False
+
+    def save_material_blocks(
+        self,
+        course_id: str,
+        material_id: str,
+        pages: List[Dict[str, Any]]
+    ) -> int:
+        """
+        Bulk upserts raw extracted page/slide blocks to MongoDB materialblocks collection.
+        """
+        if not pages:
+            return 0
+
+        try:
+            c_oid = ObjectId(course_id)
+            m_oid = ObjectId(material_id)
+            now = datetime.utcnow()
+
+            operations = []
+            for p in pages:
+                page_num = int(p.get("page", 1))
+                doc = {
+                    "courseId": c_oid,
+                    "materialId": m_oid,
+                    "pageNumber": page_num,
+                    "text": str(p.get("text", "")),
+                    "updatedAt": now
+                }
+                operations.append(
+                    UpdateOne(
+                        {"materialId": m_oid, "pageNumber": page_num},
+                        {"$set": doc, "$setOnInsert": {"createdAt": now}},
+                        upsert=True
+                    )
+                )
+
+            if operations:
+                result = self.db.materialblocks.bulk_write(operations, ordered=False)
+                upserted = (result.upserted_count or 0) + (result.modified_count or 0)
+                logger.info(
+                    f"Saved {len(pages)} page blocks to MongoDB for material {material_id} (upserted: {upserted})"
+                )
+                return len(pages)
+            return 0
+        except Exception as e:
+            logger.error(f"Failed to save material blocks to MongoDB for {material_id}: {e}")
+            return 0
+
+    async def notify_backend_material(
+        self,
+        material_id: str,
+        status: str,
+        processing_error: Optional[str] = None,
+        page_count: Optional[int] = None
+    ):
+        """
+        Sends callback notification to Node.js backend PATCH /api/v1/materials/:materialId/status.
+        """
+        url = f"{settings.BACKEND_URL}/api/v1/materials/{material_id}/status"
+        payload = {
+            "status": status,
+            "processingError": processing_error,
+            "pageCount": page_count
+        }
+
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                res = await client.patch(url, json=payload)
+                if res.status_code == 200:
+                    logger.info(f"Node.js backend notified successfully for material {material_id} ({status})")
+                else:
+                    logger.warning(
+                        f"Node.js backend material callback returned status {res.status_code} for material {material_id}"
+                    )
+        except Exception as err:
+            logger.warning(f"Could not reach Node.js backend material callback at {url}: {err}")
+
 db_service = DBService()

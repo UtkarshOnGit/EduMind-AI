@@ -29,3 +29,17 @@ class DirectChunksIngestRequest(BaseModel):
     lecture_id: str
     lecture_title: str
     chunks: List[DirectChunkItem]
+
+class MaterialIngestRequest(BaseModel):
+    material_id: str
+    course_id: str
+    title: str
+    cloudinary_url: str
+    file_type: str  # 'pdf' | 'ppt' | 'pptx'
+
+class MaterialIngestionStatusResponse(BaseModel):
+    material_id: str
+    status: str
+    message: str
+    total_pages: Optional[int] = 0
+

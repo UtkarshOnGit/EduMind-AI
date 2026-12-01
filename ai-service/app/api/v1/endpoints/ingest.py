@@ -7,9 +7,12 @@ from app.schemas.ingest import (
     LectureIngestRequest,
     IngestionStatusResponse,
     TranscriptSegment,
-    DirectChunksIngestRequest
+    DirectChunksIngestRequest,
+    MaterialIngestRequest,
+    MaterialIngestionStatusResponse
 )
 from app.services.media_service import media_service
+from app.services.document_service import document_service
 from app.services.transcription_service import transcription_service
 from app.services.db_service import db_service
 from app.services.chunking_service import chunking_service
@@ -210,3 +213,110 @@ async def ingest_direct_chunks(payload: DirectChunksIngestRequest):
         "upserted_chunks": upserted_count,
         "duration": max_end_time
     }
+
+async def process_material_pipeline(mat_req: MaterialIngestRequest):
+    """
+    End-to-End Background Material Ingestion Pipeline:
+    1. Mark Material as 'processing' in MongoDB
+    2. Download PDF/PPT file from Cloudinary URL
+    3. Extract text page-by-page or slide-by-slide
+    4. Save raw page blocks into MongoDB materialblocks
+    5. Perform semantic chunking with overlap
+    6. Generate 2048-dim embeddings via NVIDIA Nemotron-3-Embed-1B
+    7. Upsert vectors & metadata into Qdrant collection with course_id isolation
+    8. Update Material status to 'processed' and notify Node.js backend
+    """
+    material_id = mat_req.material_id
+    course_id = mat_req.course_id
+    file_type = mat_req.file_type
+    doc_temp_path = None
+
+    logger.info(f"=== Starting background ingestion for material {material_id} ({mat_req.title}, {file_type}) ===")
+
+    try:
+        # Step 1: Mark status as 'processing'
+        db_service.update_material_status(material_id, status="processing")
+        await db_service.notify_backend_material(material_id, status="processing")
+
+        # Step 2: Download document to temporary file
+        doc_temp_path = await document_service.download_document(mat_req.cloudinary_url, file_type)
+
+        # Step 3: Extract text from PDF / PPT
+        pages_data = document_service.extract_document(doc_temp_path, file_type)
+        total_pages = len(pages_data)
+        logger.info(f"Extracted {total_pages} pages/slides for material {material_id}")
+
+        if not pages_data:
+            raise ValueError(f"No readable text could be extracted from {file_type.upper()} file")
+
+        # Step 4: Save raw blocks to MongoDB
+        db_service.save_material_blocks(course_id, material_id, pages_data)
+        db_service.update_material_status(material_id, status="processing", page_count=total_pages)
+
+        # Step 5: Semantic chunking
+        chunks = chunking_service.chunk_document_pages(
+            pages=pages_data,
+            course_id=course_id,
+            material_id=material_id,
+            material_title=mat_req.title,
+            file_type=file_type
+        )
+        logger.info(f"Produced {len(chunks)} semantic chunks for material {material_id}")
+
+        if chunks:
+            # Step 6: Generate 2048-dim embeddings
+            chunk_texts = [c["text"] for c in chunks]
+            embeddings = embedding_service.embed_passages(chunk_texts)
+
+            # Step 7: Upsert into Qdrant vector database
+            upserted_count = qdrant_service.upsert_chunks(chunks, embeddings)
+            logger.info(f"Upserted {upserted_count} vectors into Qdrant for material {material_id}")
+
+        # Step 8: Finalize status to 'processed'
+        db_service.update_material_status(material_id, status="processed", page_count=total_pages)
+        await db_service.notify_backend_material(
+            material_id=material_id,
+            status="processed",
+            page_count=total_pages
+        )
+
+        logger.info(f"=== Ingestion complete for material {material_id}: status is 'processed' ===")
+
+    except Exception as exc:
+        err_msg = f"{type(exc).__name__}: {str(exc)}"
+        logger.error(f"Error in material ingestion pipeline for {material_id}: {err_msg}")
+        logger.error(traceback.format_exc())
+
+        # Update failure status
+        db_service.update_material_status(material_id, status="failed", processing_error=err_msg)
+        await db_service.notify_backend_material(material_id, status="failed", processing_error=err_msg)
+
+    finally:
+        # Clean up temporary document file
+        if doc_temp_path and os.path.exists(doc_temp_path):
+            try:
+                os.remove(doc_temp_path)
+                logger.info(f"Cleaned up temporary document file: {doc_temp_path}")
+            except Exception as e:
+                logger.warning(f"Failed to remove temp file {doc_temp_path}: {e}")
+
+@router.post("/material", response_model=MaterialIngestionStatusResponse, status_code=status.HTTP_202_ACCEPTED)
+async def ingest_material(
+    payload: MaterialIngestRequest,
+    background_tasks: BackgroundTasks
+):
+    """
+    Trigger course material (PDF/PPT) extraction, chunking, and vector indexing.
+    Returns 202 Accepted immediately and processes in the background.
+    """
+    logger.info(f"Received ingestion request for material: {payload.material_id} ({payload.title})")
+
+    background_tasks.add_task(process_material_pipeline, payload)
+
+    return MaterialIngestionStatusResponse(
+        material_id=payload.material_id,
+        status="processing",
+        message="Document ingestion pipeline started in background",
+        total_pages=0
+    )
+

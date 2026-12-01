@@ -4,7 +4,9 @@ import {
   getMyCourses,
   getCatalogCourses,
   getCourseById,
-  enrollInCourse
+  enrollInCourse,
+  getEnrolledStudents,
+  removeStudentFromCourse
 } from '../controllers/courseController.js';
 import { getLecturesByCourse } from '../controllers/lectureController.js';
 import {
@@ -16,6 +18,12 @@ import {
   createConversation,
   deleteConversation
 } from '../controllers/chatController.js';
+import {
+  getCourseMessages,
+  sendCourseMessage,
+  deleteCourseMessage,
+  togglePinMessage
+} from '../controllers/forumController.js';
 import { protect } from '../middleware/auth.js';
 import { requireRole, verifyCourseAccess } from '../middleware/rbac.js';
 
@@ -29,6 +37,16 @@ router.post('/', requireRole('professor'), createCourse);
 router.get('/:courseId', verifyCourseAccess, getCourseById);
 router.post('/:courseId/enroll', requireRole('student'), enrollInCourse);
 router.get('/:courseId/lectures', verifyCourseAccess, getLecturesByCourse);
+
+// Enrolled Students Roster & Management (Professor only)
+router.get('/:courseId/students', verifyCourseAccess, requireRole('professor'), getEnrolledStudents);
+router.delete('/:courseId/students/:studentId', verifyCourseAccess, requireRole('professor'), removeStudentFromCourse);
+
+// Course Discussion Forum
+router.get('/:courseId/forum', verifyCourseAccess, getCourseMessages);
+router.post('/:courseId/forum', verifyCourseAccess, sendCourseMessage);
+router.delete('/:courseId/forum/:messageId', verifyCourseAccess, deleteCourseMessage);
+router.patch('/:courseId/forum/:messageId/pin', verifyCourseAccess, requireRole('professor'), togglePinMessage);
 
 // Course-Grounded AI Chat & Multi-Session Conversations
 router.post('/:courseId/chat', verifyCourseAccess, streamCourseChat);

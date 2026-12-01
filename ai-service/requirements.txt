@@ -10,3 +10,6 @@ pymongo>=4.10.1
 langchain-core>=0.3.15
 langgraph>=0.2.45
 numpy>=1.26.4
+pypdf>=5.0.0
+python-pptx>=1.0.0
+cloudinary>=1.40.0

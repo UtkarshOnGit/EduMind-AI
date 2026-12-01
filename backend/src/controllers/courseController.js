@@ -97,7 +97,7 @@ export const getCourseById = async (req, res) => {
   try {
     const course = await Course.findById(req.params.courseId)
       .populate('professor', 'name email')
-      .populate('enrolledStudents', 'name email');
+      .populate('enrolledStudents', 'name email createdAt');
 
     if (!course) {
       return res.status(404).json({ success: false, message: 'Course not found' });
@@ -143,6 +143,85 @@ export const enrollInCourse = async (req, res) => {
     });
   } catch (error) {
     console.error('[Enroll Course Error]:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * @desc    Get enrolled students for a course
+ * @route   GET /api/v1/courses/:courseId/students
+ * @access  Private (Professor owner only)
+ */
+export const getEnrolledStudents = async (req, res) => {
+  try {
+    const { courseId } = req.params;
+    const course = await Course.findById(courseId)
+      .populate('enrolledStudents', 'name email createdAt');
+
+    if (!course) {
+      return res.status(404).json({ success: false, message: 'Course not found' });
+    }
+
+    if (course.professor.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ success: false, message: 'Access denied: You do not own this course' });
+    }
+
+    res.json({
+      success: true,
+      count: course.enrolledStudents.length,
+      data: course.enrolledStudents
+    });
+  } catch (error) {
+    console.error('[Get Enrolled Students Error]:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * @desc    Remove an enrolled student from a course
+ * @route   DELETE /api/v1/courses/:courseId/students/:studentId
+ * @access  Private (Professor owner only)
+ */
+export const removeStudentFromCourse = async (req, res) => {
+  try {
+    const { courseId, studentId } = req.params;
+
+    const course = await Course.findById(courseId);
+    if (!course) {
+      return res.status(404).json({ success: false, message: 'Course not found' });
+    }
+
+    if (course.professor.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ success: false, message: 'Access denied: You do not own this course' });
+    }
+
+    const isEnrolled = course.enrolledStudents.some(
+      (id) => id.toString() === studentId.toString()
+    );
+
+    if (!isEnrolled) {
+      return res.status(404).json({ success: false, message: 'Student is not enrolled in this course' });
+    }
+
+    course.enrolledStudents = course.enrolledStudents.filter(
+      (id) => id.toString() !== studentId.toString()
+    );
+    await course.save();
+
+    const updatedCourse = await Course.findById(courseId)
+      .populate('professor', 'name email')
+      .populate('enrolledStudents', 'name email createdAt');
+
+    res.json({
+      success: true,
+      message: 'Student removed from course successfully',
+      data: {
+        course: updatedCourse,
+        enrolledStudents: updatedCourse.enrolledStudents
+      }
+    });
+  } catch (error) {
+    console.error('[Remove Student Error]:', error);
     res.status(500).json({ success: false, message: error.message });
   }
 };

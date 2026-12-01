@@ -135,11 +135,14 @@ class QdrantService:
             payload = {
                 "chunk_id": chunk["chunk_id"],
                 "course_id": str(chunk["course_id"]),
-                "lecture_id": str(chunk["lecture_id"]),
+                "lecture_id": str(chunk.get("lecture_id", "")),
                 "lecture_title": chunk.get("lecture_title", ""),
+                "source_title": chunk.get("source_title", chunk.get("lecture_title", "")),
+                "type": chunk.get("type", "lecture"),
+                "file_type": chunk.get("file_type", ""),
                 "chunk_index": chunk.get("chunk_index", 0),
-                "start_time": float(chunk["start_time"]),
-                "end_time": float(chunk["end_time"]),
+                "start_time": float(chunk.get("start_time", 0)),
+                "end_time": float(chunk.get("end_time", 0)),
                 "text": chunk["text"],
                 "token_count": chunk.get("token_count", 0)
             }
@@ -211,6 +214,9 @@ class QdrantService:
                 "course_id": p.get("course_id"),
                 "lecture_id": p.get("lecture_id"),
                 "lecture_title": p.get("lecture_title", ""),
+                "source_title": p.get("source_title", p.get("lecture_title", "")),
+                "type": p.get("type", "lecture"),
+                "file_type": p.get("file_type", ""),
                 "start_time": p.get("start_time"),
                 "end_time": p.get("end_time"),
                 "text": p.get("text", ""),

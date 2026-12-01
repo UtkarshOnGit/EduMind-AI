@@ -1,5 +1,5 @@
 import React from 'react';
-import { Play, Video } from 'lucide-react';
+import { Play, FileText, Presentation } from 'lucide-react';
 
 /**
  * Format seconds into MM:SS
@@ -14,13 +14,33 @@ const formatSeconds = (sec) => {
 export default function CitationBadge({ citation, onSeek }) {
   if (!citation) return null;
 
-  const title = citation.lectureTitle || 'Lecture';
-  const startTime = citation.startTime || 0;
+  const title = citation.lectureTitle || citation.lecture_title || 'Course Material';
+  const chunkType = citation.type || 'lecture';
+  const startTime = citation.startTime ?? citation.start_time ?? 0;
+  const isDocument = chunkType === 'document' || citation.fileType || citation.file_type;
+  const isPpt = (citation.fileType || citation.file_type || '').includes('ppt');
+
+  if (isDocument) {
+    const pageLabel = isPpt ? `Slide ${Math.round(startTime)}` : `Page ${Math.round(startTime)}`;
+    return (
+      <span
+        title={citation.chunkText ? `Document Excerpt: "${citation.chunkText}"` : `Reference from ${title} (${pageLabel})`}
+        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-lg bg-emerald-50/90 text-emerald-800 border border-emerald-200/80 shadow-xs transition-all"
+      >
+        <span className="flex items-center justify-center w-3.5 h-3.5 rounded-full bg-emerald-600 text-white">
+          {isPpt ? <Presentation className="w-2.5 h-2.5" /> : <FileText className="w-2.5 h-2.5" />}
+        </span>
+        <span className="truncate max-w-[140px] font-semibold">{title}</span>
+        <span className="text-emerald-600 font-mono text-[10px] bg-emerald-100/70 px-1 rounded">{pageLabel}</span>
+      </span>
+    );
+  }
+
   const timeFormatted = formatSeconds(startTime);
 
   const handleClick = () => {
     if (onSeek) {
-      onSeek(citation.lectureId, startTime);
+      onSeek(citation.lectureId || citation.lecture_id, startTime);
     }
   };
 

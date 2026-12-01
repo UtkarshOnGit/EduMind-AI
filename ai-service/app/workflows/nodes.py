@@ -214,11 +214,16 @@ def threshold_filter_node(state: ChatState) -> Dict[str, Any]:
     # Format structured citations
     citations = []
     for c in accepted_chunks:
+        chunk_type = c.get("type", "lecture")
+        st = c.get("start_time", 0.0)
+        et = c.get("end_time", 0.0)
         citations.append({
             "lecture_id": c.get("lecture_id", ""),
-            "lecture_title": c.get("lecture_title") or "Course Lecture",
-            "start_time": c.get("start_time", 0.0),
-            "end_time": c.get("end_time", 0.0),
+            "lecture_title": c.get("lecture_title") or c.get("source_title") or "Course Material",
+            "type": chunk_type,
+            "file_type": c.get("file_type", ""),
+            "start_time": st,
+            "end_time": et,
             "chunk_text": (c.get("text") or "")[:200] + "...",
             "score": c.get("score", 0.0)
         })
@@ -233,7 +238,7 @@ def threshold_filter_node(state: ChatState) -> Dict[str, Any]:
 
 def generate_node(state: ChatState) -> Dict[str, Any]:
     """
-    Node 6: Grounded Generator - strictly synthesizes response from filtered lecture chunks.
+    Node 6: Grounded Generator - strictly synthesizes response from filtered course chunks (lectures & documents).
     """
     if not state.get("is_safe", True):
         return {
@@ -246,36 +251,42 @@ def generate_node(state: ChatState) -> Dict[str, Any]:
     chunks = state.get("filtered_chunks", [])
     if not chunks:
         return {
-            "final_answer": "This topic was not covered in the uploaded lecture materials for this course."
+            "final_answer": "This topic was not covered in the uploaded course materials for this course."
         }
 
     query = state.get("query", "")
     
-    # Format context with lecture titles and timestamps
+    # Format context with lecture titles, timestamps, and document page numbers
     context_text = ""
     for i, c in enumerate(chunks):
-        title = c.get("lecture_title") or "Lecture"
+        title = c.get("lecture_title") or c.get("source_title") or "Course Material"
+        chunk_type = c.get("type", "lecture")
         st = c.get("start_time", 0.0)
         et = c.get("end_time", 0.0)
-        m_s = f"{int(st // 60):02d}:{int(st % 60):02d}"
-        m_e = f"{int(et // 60):02d}:{int(et % 60):02d}"
-        context_text += f"\n--- Excerpt {i+1} [{title} @ {m_s} - {m_e}] ---\n{c.get('text', '')}\n"
+
+        if chunk_type == "document":
+            page_info = f"Page/Slide {int(st)}" if int(st) == int(et) else f"Pages/Slides {int(st)}-{int(et)}"
+            context_text += f"\n--- Excerpt {i+1} [Document: {title} | {page_info}] ---\n{c.get('text', '')}\n"
+        else:
+            m_s = f"{int(st // 60):02d}:{int(st % 60):02d}"
+            m_e = f"{int(et // 60):02d}:{int(et % 60):02d}"
+            context_text += f"\n--- Excerpt {i+1} [Lecture: {title} @ {m_s} - {m_e}] ---\n{c.get('text', '')}\n"
 
     system_prompt = (
         "You are Buddy, a friendly, encouraging, and highly intuitive AI professor for this course—speaking with the clear, conversational teaching voice of Google Gemini.\n\n"
         "Your Teaching Philosophy:\n"
         "1. Teach with Human Intuition: Speak in warm, conversational English like a teacher explaining on a whiteboard during office hours. Explain the core 'why' and provide intuitive mental models before diving into any code.\n"
-        "2. Synthesize, Don't Parrot: Do not quote raw transcript fragments or repeatedly repeat 'as stated in the lecture'. Instead, weave the lecture's teachings into a cohesive, articulate lesson tailored directly to what the student is asking.\n"
-        "3. Strict Grounding Truth: While explaining simply, every fact, algorithm, and concept must remain 100% faithful to the provided lecture excerpts. Never hallucinate facts not taught by the professor.\n"
+        "2. Synthesize, Don't Parrot: Do not quote raw transcript or document fragments directly or repeatedly repeat 'as stated in the lecture'. Instead, weave the course teachings into a cohesive, articulate lesson tailored directly to what the student is asking.\n"
+        "3. Strict Grounding Truth: While explaining simply, every fact, algorithm, and concept must remain 100% faithful to the provided course excerpts (video lectures and study materials/slides/documents). Never hallucinate facts not taught by the professor.\n"
         "4. Human Presentation (NO UNNECESSARY SYMBOLS OR EMOJIS):\n"
         "   - NEVER use LaTeX math display blocks ($$ ... $$ or \\[ \\]) or symbols like \\times, \\ge. Write math in plain, readable text (e.g., '2^k >= n', 'O(n)', 'O(log n)').\n"
         "   - NEVER use raw HTML tags (like <br>) or dense markdown tables. Use clean, natural paragraphs and clear bullet points instead.\n"
         "   - NEVER use emoji bullet headers (like 1️⃣, 2️⃣, 🧩, 🎓, 🚀). Keep the formatting natural, clean, and elegant.\n"
         "   - Use short, simple code snippets only to illustrate the loop or concept simply.\n"
-        "5. Off-Topic Check: If the question cannot be answered from the lecture materials, warmly respond: 'This topic was not covered in the uploaded lecture materials for this course.'"
+        "5. Off-Topic Check: If the question cannot be answered from the course materials, warmly respond: 'This topic was not covered in the uploaded course materials for this course.'"
     )
 
-    user_prompt = f"Lecture Excerpts:\n{context_text}\n\nStudent Question: {query}\n\nIntuitive Explanation:"
+    user_prompt = f"Course Excerpts (Lectures & Study Materials):\n{context_text}\n\nStudent Question: {query}\n\nIntuitive Explanation:"
 
     messages = [
         {"role": "system", "content": system_prompt},
